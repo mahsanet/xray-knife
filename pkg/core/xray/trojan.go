@@ -265,6 +265,8 @@ func (t *Trojan) transport() transportSpec {
 		ServiceName:          t.ServiceName,
 		Authority:            t.Authority,
 		Extra:                t.Extra,
+		QuicSecurity:         t.QuicSecurity,
+		QuicKey:              t.Key,
 		Seed:                 t.Seed,
 		FinalMask:            t.FinalMask,
 		Security:             t.Security,
