@@ -199,14 +199,14 @@ func TestFinalMaskStaysOnXray(t *testing.T) {
 	if err := v.Parse(); err != nil {
 		t.Fatal(err)
 	}
-	if reason := SingboxReason(v, true); reason != "" {
+	if reason := SingboxReason(v); reason != "" {
 		t.Errorf("insecure link with fm moved to sing-box: %s", reason)
 	}
 	plain := &Vless{OrigLink: "vless://00000000-0000-0000-0000-000000000000@1.2.3.4:80?security=none&type=ws&fm=" + url.QueryEscape(fragmentFM)}
 	if err := plain.Parse(); err != nil {
 		t.Fatal(err)
 	}
-	if reason := SingboxReason(plain, false); reason != "" {
+	if reason := SingboxReason(plain); reason != "" {
 		t.Errorf("plaintext link with fm moved to sing-box: %s", reason)
 	}
 }

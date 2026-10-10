@@ -121,10 +121,10 @@ func TestBindInterfaceChecks(t *testing.T) {
 func TestSingboxReasonKeepsXrayOnlyFeatures(t *testing.T) {
 	const id = "00000000-0000-0000-0000-000000000000"
 	cases := map[string]bool{
-		"vless://" + id + "@1.2.3.4:443?security=tls&type=raw&insecure=1":                                                 true, // raw is tcp; "insecure" alias
+		"vless://" + id + "@1.2.3.4:443?security=tls&type=raw&insecure=1":                                                 false, // xray honours allowInsecure
 		"vless://" + id + "@1.2.3.4:443?security=tls&type=ws&allowInsecure=1&ech=AEX%2B":                                  false,
 		"vless://" + id + "@1.2.3.4:443?security=tls&type=ws&allowInsecure=1&encryption=mlkem768x25519plus.native.0rtt.x": false,
-		"trojan://pw@1.2.3.4:443?type=tcp&allow_insecure=1":                                                               true,
+		"trojan://pw@1.2.3.4:443?type=tcp&allow_insecure=1":                                                               false,
 		"ss://none:pw@1.2.3.4:8388":  true,
 		"ss://plain:pw@1.2.3.4:8388": true,
 		// xray-core refuses VLESS/Trojan without TLS to public servers
@@ -136,11 +136,11 @@ func TestSingboxReasonKeepsXrayOnlyFeatures(t *testing.T) {
 		// http is the only tcp header; a junk headerType is plain tcp
 		"vless://" + id + "@1.2.3.4:80?security=none&type=tcp&headerType=srtp": true,
 		"vless://" + id + "@1.2.3.4:80?security=none&type=tcp&headerType=http": false,
-		"trojan://pw@1.2.3.4:443?type=tcp&headerType=aes-128-gcm&insecure=1":   true,
+		"trojan://pw@1.2.3.4:443?type=tcp&headerType=aes-128-gcm&insecure=1":   false,
 		"trojan://pw@1.2.3.4:443?type=tcp&headerType=HTTP&insecure=1":          false,
 	}
 	for link, want := range cases {
-		if got := SingboxReason(parseLink(t, link), false) != ""; got != want {
+		if got := SingboxReason(parseLink(t, link)) != ""; got != want {
 			t.Errorf("%s: moves to sing-box = %v, want %v", link, got, want)
 		}
 	}
