@@ -261,9 +261,10 @@ func (v *Vmess) ConvertToGeneralConfig() (g protocol.GeneralConfig) {
 }
 
 // transport maps the VMess JSON fields onto the shared stream builders.
-// VMess overloads "type": the TCP or mKCP header type, the xhttp mode or
-// the gRPC mode; for gRPC "path" is the service name and "host" the
-// authority, and for mKCP "path" is the seed.
+// VMess overloads "type": the TCP, mKCP or quic header type, the xhttp mode
+// or the gRPC mode; for gRPC "path" is the service name and "host" the
+// authority, for mKCP "path" is the seed, and for quic "host" is the
+// security and "path" the key.
 func (v *Vmess) transport() transportSpec {
 	ts := transportSpec{
 		Network:              v.Network,
@@ -294,6 +295,11 @@ func (v *Vmess) transport() transportSpec {
 		ts.Mode = v.Type
 		ts.ServiceName = v.Path
 		ts.Authority = v.Host
+	case "quic":
+		ts.HeaderType = v.Type
+		ts.QuicSecurity = v.Host
+		ts.QuicKey = v.Path
+		ts.Host = "" // not a hostname here, keep it out of the SNI fallback
 	}
 	return ts
 }
