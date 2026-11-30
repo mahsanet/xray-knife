@@ -234,11 +234,9 @@ func (h *Hysteria2) BuildOutboundDetourConfig(allowInsecure bool) (*conf.Outboun
 
 // NeedsXray reports whether the link's "fm" asks for more than the
 // salamander obfs that sing-box also implements, so only xray carries it.
-// insecure is the caller's global --insecure. xray-core cannot skip
-// certificate checks, so a link that asks to (without a pin) stays on
-// sing-box when all fm adds is client-side: noise and quicParams, which
-// the server never sees. sing-box drops those and still connects.
-func (h *Hysteria2) NeedsXray(insecure bool) bool {
+// Insecure links need no exception: the GFW-knocker core honours
+// allowInsecure.
+func (h *Hysteria2) NeedsXray() bool {
 	fm, err := parseFinalMask(h.FinalMask)
 	if err != nil {
 		return true // let xray report it
@@ -261,7 +259,7 @@ func (h *Hysteria2) NeedsXray(insecure bool) bool {
 	if !h.obfsIs(server) {
 		return true
 	}
-	return clientOnly && !((insecure || h.wantsInsecure()) && h.PinSHA256 == "")
+	return clientOnly
 }
 
 // obfsIs reports whether masks are exactly what the link's obfs gives

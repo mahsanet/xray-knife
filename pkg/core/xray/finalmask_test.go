@@ -128,7 +128,7 @@ func TestFinalMaskHysteria2(t *testing.T) {
 	if _, err := ob.Build(); err != nil {
 		t.Fatalf("hysteria2 with fm does not build: %v", err)
 	}
-	if !h.NeedsXray(false) {
+	if !h.NeedsXray() {
 		t.Error("noise in fm should need xray")
 	}
 
@@ -150,10 +150,10 @@ func TestFinalMaskHysteria2(t *testing.T) {
 		obfs + "&fm=" + salamander(`{"password":"y"}`):                         true,
 		obfs + "&fm=" + url.QueryEscape(`{"udp":[{"type":"salamander","settings":{"password":"x"}},{"type":"salamander","settings":{"password":"x"}}]}`): true,
 		obfs + "&fm=" + url.QueryEscape(`{}`): true,
-		// xray cannot skip certificate checks, and noise and quicParams are
-		// client-side: links that ask for insecure stay on sing-box.
-		"hy2://pw@1.2.3.4:443?insecure=1&fm=" + url.QueryEscape(quic):                     false,
-		obfs + "&insecure=1&fm=" + url.QueryEscape(both):                                  false,
+		// The GFW-knocker core skips certificate checks, so insecure links
+		// with noise or quicParams go to xray too.
+		"hy2://pw@1.2.3.4:443?insecure=1&fm=" + url.QueryEscape(quic):                     true,
+		obfs + "&insecure=1&fm=" + url.QueryEscape(both):                                  true,
 		obfs + "&insecure=1&pinSHA256=ab&fm=" + url.QueryEscape(both):                     true,
 		"hy2://pw@1.2.3.4:443?insecure=1&fm=" + salamander(`{"password":"x"}`):            true,
 		obfs + "&insecure=1&fm=" + salamander(`{"password":"x","packetSize":"200-1200"}`): true,
@@ -162,18 +162,9 @@ func TestFinalMaskHysteria2(t *testing.T) {
 		if err := h.Parse(); err != nil {
 			t.Fatal(err)
 		}
-		if got := h.NeedsXray(false); got != want {
+		if got := h.NeedsXray(); got != want {
 			t.Errorf("%s: NeedsXray = %v, want %v", link, got, want)
 		}
-	}
-
-	// A global --insecure counts like insecure=1.
-	h = &Hysteria2{OrigLink: "hy2://pw@1.2.3.4:443?fm=" + url.QueryEscape(quic)}
-	if err := h.Parse(); err != nil {
-		t.Fatal(err)
-	}
-	if h.NeedsXray(true) {
-		t.Error("quicParams with --insecure should stay on sing-box")
 	}
 }
 
