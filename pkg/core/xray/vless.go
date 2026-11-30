@@ -70,6 +70,8 @@ func (v *Vless) Parse() error {
 	v.Host = host                // for ws, http
 	v.Path = query.Get("path")   // for ws, http path
 	v.Extra = query.Get("extra") // XHTTP extra
+	v.FinalMask = query.Get("fm")
+	v.Seed = query.Get("seed")
 	v.Flow = query.Get("flow")
 	v.PublicKey = query.Get("pbk")                                                     // reality public key
 	v.ShortIds = query.Get("sid")                                                      // reality short ID
@@ -235,6 +237,8 @@ func (v *Vless) GetLink() string {
 		addQueryParam("serviceName", v.ServiceName)
 		addQueryParam("mode", v.Mode)
 		addQueryParam("extra", v.Extra)
+		addQueryParam("fm", v.FinalMask)
+		addQueryParam("seed", v.Seed)
 		addQueryParam("allowInsecure", v.AllowInsecure)
 		addQueryParam("quicSecurity", v.QuicSecurity)
 		addQueryParam("key", v.Key)
@@ -292,6 +296,8 @@ func (v *Vless) transport() transportSpec {
 		QuicSecurity:         v.QuicSecurity,
 		QuicKey:              v.Key,
 		Extra:                v.Extra,
+		Seed:                 v.Seed,
+		FinalMask:            v.FinalMask,
 		Security:             v.Security,
 		SNI:                  v.SNI,
 		ALPN:                 v.ALPN,

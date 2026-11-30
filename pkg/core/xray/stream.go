@@ -25,6 +25,8 @@ type transportSpec struct {
 	ServiceName string // gRPC
 	Authority   string // gRPC
 	Extra       string // xhttp "extra" (raw JSON)
+	Seed        string // legacy mKCP seed
+	FinalMask   string // "fm": streamSettings.finalmask (raw JSON)
 
 	// QUIC (GFW-knocker core only)
 	QuicSecurity string // packet encryption: "none", "aes-128-gcm", ...
@@ -84,9 +86,9 @@ func (t *transportSpec) streamConfig(outbound bool) (*conf.StreamConfig, error) 
 			s.TCPSettings = tcp
 		}
 	case "kcp":
-		// mKCP "header" & "seed" were removed from xray-core (they now
-		// hard-error in Build()); use a bare mKCP config.
+		// xray-core moved mKCP's "header" and "seed" into finalmask.
 		s.KCPSettings = &conf.KCPConfig{}
+		s.FinalMask = t.kcpLegacyMask()
 	case "ws":
 		// The independent "host" field replaces the deprecated Host header.
 		s.WSSettings = &conf.WebSocketConfig{Path: t.Path, Host: t.Host}
@@ -133,13 +135,67 @@ func (t *transportSpec) streamConfig(outbound bool) (*conf.StreamConfig, error) 
 	default:
 		return nil, fmt.Errorf("unsupported transport %q", t.Network)
 	}
+	// "fm" is the whole finalmask and replaces what legacy params imply.
+	if t.FinalMask != "" {
+		fm, err := parseFinalMask(t.FinalMask)
+		if err != nil {
+			return nil, err
+		}
+		s.FinalMask = fm
+	}
 	return s, nil
+}
+
+// kcpLegacyMask maps a link's legacy mKCP header type and seed to
+// mkcp-legacy masks as v2rayN does: the seed (or, without one, the
+// original obfuscation) first, then the header. A link with neither still
+// gets the original obfuscation, which mKCP always had before finalmask;
+// fm={} asks for bare mKCP.
+func (t *transportSpec) kcpLegacyMask() *conf.FinalMask {
+	header := strings.ToLower(t.HeaderType)
+	if header == "wechat-video" {
+		header = "wechat"
+	}
+	switch header {
+	case "srtp", "utp", "wechat", "dtls", "wireguard", "dns":
+	default:
+		header = ""
+	}
+	mask := func(settings map[string]string) conf.Mask {
+		raw, _ := json.Marshal(settings)
+		msg := json.RawMessage(raw)
+		return conf.Mask{Type: "mkcp-legacy", Settings: &msg}
+	}
+	fm := &conf.FinalMask{Udp: []conf.Mask{mask(map[string]string{"value": t.Seed})}}
+	if header != "" {
+		fm.Udp = append(fm.Udp, mask(map[string]string{"header": header}))
+	}
+	return fm
+}
+
+// parseFinalMask decodes a link's "fm" parameter, nil when it is empty.
+// Like extra, it holds raw JSON that the query parser already decoded.
+func parseFinalMask(raw string) (*conf.FinalMask, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	fm := &conf.FinalMask{}
+	if err := json.Unmarshal([]byte(raw), fm); err != nil {
+		return nil, fmt.Errorf("fm (finalmask) is not valid JSON: %w", err)
+	}
+	return fm, nil
+}
+
+// httpObfs reports whether the link asks for TCP HTTP obfuscation. http is
+// the only tcp header type: exports sometimes put a cipher name or another
+// transport's header (srtp, utp) there, and those mean plain tcp.
+func (t *transportSpec) httpObfs() bool {
+	return strings.EqualFold(t.HeaderType, "http")
 }
 
 // tcpHeader returns the TCP header config: none, or HTTP obfuscation.
 func (t *transportSpec) tcpHeader(outbound bool) json.RawMessage {
-	// http is the only tcp header; exports sometimes put a cipher name here
-	if ht := strings.ToLower(t.HeaderType); ht != "http" {
+	if !t.httpObfs() {
 		return json.RawMessage(`{"type":"none"}`)
 	}
 	paths := splitList(t.Path)

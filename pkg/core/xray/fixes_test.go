@@ -235,18 +235,6 @@ func TestVmess_QuicHeaderAndKey(t *testing.T) {
 	}
 }
 
-// TestVmess_JunkTcpHeaderType: a cipher name in "type" must not turn on the http header.
-func TestVmess_JunkTcpHeaderType(t *testing.T) {
-	v := &Vmess{Network: "raw", Type: "aes-128-gcm", Port: "443", ID: "a1a1a1a1-b2b2-c3c3-d4d4-e5e5e5e5e5e5", Address: "1.2.3.4"}
-	ob, err := v.BuildOutboundDetourConfig(false)
-	if err != nil {
-		t.Fatalf("Build: %v", err)
-	}
-	if h := string(ob.StreamSetting.RAWSettings.HeaderConfig); !strings.Contains(h, `"none"`) {
-		t.Errorf("header = %s", h)
-	}
-}
-
 // TestVmess_JunkHostDropped: an invalid host is dropped instead of rejecting the link.
 func TestVmess_JunkHostDropped(t *testing.T) {
 	j := `{"v":"2","add":"1.2.3.4","port":"443","id":"a1a1a1a1-b2b2-c3c3-d4d4-e5e5e5e5e5e5","aid":"0","net":"tcp","host":"@chan","ps":"x"}`
@@ -259,19 +247,6 @@ func TestVmess_JunkHostDropped(t *testing.T) {
 	}
 	if h := p.(*Vmess).Host; h != "" {
 		t.Errorf("host = %q", h)
-	}
-}
-
-// TestEchPlusKept: a raw '+' in ech must not turn into a space.
-func TestEchPlusKept(t *testing.T) {
-	const ech = "cloudflare-ech.com+https://1.1.1.1/dns-query"
-	v := &Vless{OrigLink: "vless://a1a1a1a1-b2b2-c3c3-d4d4-e5e5e5e5e5e5@1.2.3.4:443?security=tls&type=ws&sni=a.com&ech=" + ech}
-	tr := &Trojan{OrigLink: "trojan://pw@1.2.3.4:443?security=tls&type=ws&sni=a.com&ech=" + ech}
-	if err := v.Parse(); err != nil || v.ECHConfigList != ech {
-		t.Errorf("vless ech = %q, err %v", v.ECHConfigList, err)
-	}
-	if err := tr.Parse(); err != nil || tr.ECHConfigList != ech {
-		t.Errorf("trojan ech = %q, err %v", tr.ECHConfigList, err)
 	}
 }
 
@@ -299,5 +274,64 @@ func TestTrojan_XHTTPExtra(t *testing.T) {
 	tr.OrigLink = "" // force GetLink to rebuild the link
 	if again := parseLink(t, tr.GetLink()).(*Trojan); again.Extra != tr.Extra {
 		t.Errorf("extra after round trip = %q, want %q", again.Extra, tr.Extra)
+	}
+}
+
+// TestJunkTcpHeaderType: http is the only tcp header type. Exports sometimes
+// put a cipher name or another transport's header (srtp, utp) there, which
+// must not turn on HTTP obfuscation against a plain tcp server.
+func TestJunkTcpHeaderType(t *testing.T) {
+	v := &Vmess{Network: "raw", Type: "aes-128-gcm", Port: "443", ID: "a1a1a1a1-b2b2-c3c3-d4d4-e5e5e5e5e5e5", Address: "1.2.3.4"}
+	ob, err := v.BuildOutboundDetourConfig(false)
+	if err != nil {
+		t.Fatalf("vmess Build: %v", err)
+	}
+	if h := string(ob.StreamSetting.RAWSettings.HeaderConfig); !strings.Contains(h, `"none"`) {
+		t.Errorf("vmess header = %s", h)
+	}
+
+	vl := parseLink(t, "vless://a1a1a1a1-b2b2-c3c3-d4d4-e5e5e5e5e5e5@1.2.3.4:443?security=tls&type=tcp&sni=a.com&headerType=srtp")
+	ob, err = vl.BuildOutboundDetourConfig(false)
+	if err != nil {
+		t.Fatalf("vless Build: %v", err)
+	}
+	if h := string(ob.StreamSetting.TCPSettings.HeaderConfig); !strings.Contains(h, `"none"`) {
+		t.Errorf("vless header = %s", h)
+	}
+
+	// headerType=http still enables it.
+	vl = parseLink(t, "vless://a1a1a1a1-b2b2-c3c3-d4d4-e5e5e5e5e5e5@1.2.3.4:443?security=tls&type=tcp&sni=a.com&headerType=HTTP&host=a.com")
+	ob, err = vl.BuildOutboundDetourConfig(false)
+	if err != nil {
+		t.Fatalf("vless http Build: %v", err)
+	}
+	if h := string(ob.StreamSetting.TCPSettings.HeaderConfig); !strings.Contains(h, `"http"`) {
+		t.Errorf("vless http header = %s", h)
+	}
+}
+
+// TestEchPlusKept: query parsing turns a raw '+' into a space, which broke
+// ech values written without percent-encoding: "name+dns-url" lists and
+// base64 config lists. An encoded %2B must keep working too.
+func TestEchPlusKept(t *testing.T) {
+	for _, tc := range []struct{ raw, want string }{
+		{"cloudflare-ech.com+https://1.1.1.1/dns-query", "cloudflare-ech.com+https://1.1.1.1/dns-query"},
+		{"AEX+/wBBAA==", "AEX+/wBBAA=="},
+		{"AEX%2B%2FwBBAA%3D%3D", "AEX+/wBBAA=="},
+	} {
+		v := &Vless{OrigLink: "vless://a1a1a1a1-b2b2-c3c3-d4d4-e5e5e5e5e5e5@1.2.3.4:443?security=tls&type=ws&sni=a.com&ech=" + tc.raw}
+		tr := &Trojan{OrigLink: "trojan://pw@1.2.3.4:443?security=tls&type=ws&sni=a.com&ech=" + tc.raw}
+		if err := v.Parse(); err != nil || v.ECHConfigList != tc.want {
+			t.Errorf("vless ech %q = %q, err %v", tc.raw, v.ECHConfigList, err)
+		}
+		if err := tr.Parse(); err != nil || tr.ECHConfigList != tc.want {
+			t.Errorf("trojan ech %q = %q, err %v", tc.raw, tr.ECHConfigList, err)
+		}
+		// A rebuilt link must carry the same value.
+		v.OrigLink = ""
+		again := &Vless{OrigLink: v.GetLink()}
+		if err := again.Parse(); err != nil || again.ECHConfigList != tc.want {
+			t.Errorf("vless ech %q after round trip = %q, err %v", tc.raw, again.ECHConfigList, err)
+		}
 	}
 }
